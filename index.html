@@ -1,0 +1,100 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#2f6b4f"><title>Bờ Kể Chuyện</title>
+<style>
+:root{--bg:#f6efe0;--card:#fffaf0;--ink:#1f3a34;--g:#2f6b4f;--sun:#e58a2b;--soil:#8a5a36}
+*{box-sizing:border-box}body{margin:0;font:19px/1.5 system-ui,sans-serif;background:linear-gradient(#ffd9a0,var(--bg) 260px) no-repeat var(--bg);color:var(--ink);padding-bottom:110px}
+main,header{max-width:680px;margin:auto;padding:14px}h1{margin:0;font:700 30px Georgia,serif}h2{font-size:22px}
+button,.btn,input,textarea,select{font:inherit;width:100%;min-height:56px;border-radius:16px;border:2px solid var(--soil);padding:10px 14px;margin:8px 0;background:var(--card);color:var(--ink)}
+button,.btn{font-weight:700;cursor:pointer;display:block;text-align:center}.p{background:var(--g);border-color:var(--g);color:#fff}.s{background:var(--sun);border-color:var(--sun);color:#222}.d{color:#a12}
+.card{background:var(--card);border-radius:18px;padding:14px;margin:12px 0;box-shadow:0 3px 10px #0002;text-align:left}img{max-width:100%;border-radius:12px;display:block}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:10px;justify-content:center;background:var(--card);padding:6px 10px calc(6px + env(safe-area-inset-bottom));border-top:2px solid var(--soil)}nav button{max-width:220px}nav .on{background:var(--ink);color:#fff}
+#msg{position:fixed;top:10px;left:10px;right:10px;background:var(--ink);color:#fff;padding:14px;border-radius:14px;text-align:center;display:none;z-index:9}.lock{opacity:.55}
+@media(prefers-reduced-motion:no-preference){.card{animation:u .25s}@keyframes u{from{transform:translateY(8px);opacity:0}}}
+</style>
+<header><h1>🌅 Bờ Kể Chuyện</h1></header><main id="m">Đang mở album…</main><div id="msg" role="status"></div>
+<nav id="nav"></nav>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let db,all=[],tab='trip',filter='all',q='',draft=null,timer;
+let watch=null,last=null,veh=0,lock=null,gps='';
+const day=t=>local(t).slice(0,10),walkOf=d=>all.find(x=>x.id=='walk-'+d),kg=()=>+localStorage.getItem('kg')||0;
+function dist(a,b){const r=Math.PI/180,s=Math.sin((b.lat-a.lat)*r/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin((b.lon-a.lon)*r/2)**2;return 12742000*Math.asin(Math.sqrt(s))}
+async function onFix(p){const c=p.coords,f={lat:c.latitude,lon:c.longitude,t:p.timestamp};
+if(c.accuracy>30){status('Sóng định vị yếu, đang chờ…');return}
+if(!last||f.t-last.t>60000){last=f;status('Đang đo…');return}
+const d=dist(last,f),sec=(f.t-last.t)/1000;if(sec<=0)return;
+if((c.speed||0)*3.6>=8||d>c.accuracy&&d/sec*3.6>=8){veh=f.t+30000;last=f;status('Đang đi xe, không tính.');return}
+if(f.t<veh){last=f;return}
+if(d<Math.max(10,c.accuracy))return;last=f;
+const k=day(f.t),w=walkOf(k)||{id:'walk-'+k,type:'walk',time:new Date(f.t).toISOString(),m:0};w.m+=d;if(!walkOf(k))all.push(w);
+status('Đang tính đi bộ.');try{await write(s=>s.put(w))}catch{status('Chưa lưu được quãng đường, bộ nhớ có thể đầy.')}}
+function status(t){gps=t;if($('#walk'))walkView()}
+async function awake(){try{lock=await navigator.wakeLock?.request('screen')}catch{}}
+function toggle(){if(watch!=null){navigator.geolocation.clearWatch(watch);watch=null;lock?.release();last=null;gps='Đã dừng đo.'}
+else{if(!navigator.geolocation)return say('Máy không hỗ trợ định vị.');gps='Đang tìm vị trí…';last=null;awake();watch=navigator.geolocation.watchPosition(onFix,e=>{if(e.code==1){toggle();status('Bố chưa cho phép vị trí. Vào cài đặt trang để bật.')}else status('Chưa lấy được vị trí, đang thử lại…')},{enableHighAccuracy:true,maximumAge:0})}walkView()}
+document.onvisibilitychange=()=>{if(watch!=null&&!document.hidden)awake()};
+const kcal=m=>kg()?Math.round(.5*kg()*m/1000)+' kcal':'— kcal';
+function walkView(){const m=walkOf(day(Date.now()))?.m||0,old=$('#kg')?.value;
+$('#m').innerHTML=`<div id="walk"><h2>Đi bộ hôm nay</h2><div class="card"><h2>${(m/1000).toFixed(2)} km</h2><b>${kcal(m)}</b> đốt thêm do đi bộ (ước tính)</div><p role="status">${gps}</p>${btn('gps',watch!=null?'⏹ Dừng đo':'▶️ Bắt đầu đo','p')}<p>Giữ app mở và màn hình sáng. Tắt màn hình hoặc chuyển app thì không đo được.</p>${inp('kg','Cân nặng của bố (kg) để tính kalo',old??(kg()||''),'number')}${btn('setkg','Lưu cân nặng')}<h2>Các ngày trước</h2>${all.filter(x=>x.type=='walk'&&x.id!='walk-'+day(Date.now())).slice(0,7).map(x=>`<p>${new Date(x.time).toLocaleDateString('vi-VN')}: ${(x.m/1000).toFixed(2)} km · ${kcal(x.m)}</p>`).join('')||'<p>Chưa có.</p>'}${btn('cancel','Quay lại')}</div>`}
+const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+function write(fn){return new Promise((ok,no)=>{const t=db.transaction('i','readwrite');fn(t.objectStore('i'));t.oncomplete=ok;t.onabort=t.onerror=()=>no(t.error)})}
+async function load(){all=(await req(db.transaction('i').objectStore('i').getAll())).sort((a,b)=>b.time.localeCompare(a.time))}
+function say(t){const e=$('#msg');e.textContent=t;e.style.display='block';clearTimeout(timer);timer=setTimeout(()=>e.style.display='none',3500)}
+async function save(fn,ok){say('Đang lưu…');try{await write(fn);await load();say(ok);return true}catch(e){say(e&&e.name=='QuotaExceededError'?'Bộ nhớ đầy. Bố sao lưu rồi xóa bớt ảnh cũ nhé.':'Chưa lưu được, bố thử lại nhé.');return false}}
+const active=()=>all.find(x=>x.type=='trip'&&!x.end),catches=id=>all.filter(x=>x.type=='catch'&&(!id||x.trip==id));
+const local=d=>{d=new Date(d);return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,16)};
+const when=t=>new Date(t).toLocaleString('vi-VN',{dateStyle:'medium',timeStyle:'short'});
+const title=x=>x.type=='trip'?(x.place||'Chuyến đi câu'):(x.fish||(x.kind=='fish'?'Cá câu được':'Khoảnh khắc vui'));
+const joke=x=>x.kind=='fish'?(x.fish?`Bạn ${x.fish} hôm nay được lên hình rồi!`:'Có bạn cá ghé thăm bố nè!'):'Một kỷ niệm đáng nhớ bên bờ nước';
+const card=x=>`<button class="card" data-a="open" data-id="${x.id}">${x.photo?`<img src="${esc(x.photo)}" alt="">`:''}<b>${x.type=='trip'?'🎣':x.kind=='fish'?'🐟':'😄'} ${esc(title(x))}</b><br><small>${when(x.time)}${x.weight?' · '+esc(x.weight)+' '+esc(x.unit):''}</small></button>`;
+const btn=(a,t,c='',id='')=>`<button class="${c}" data-a="${a}" data-id="${id}">${t}</button>`;
+const inp=(k,l,v='',type='text')=>`<label>${l}<input id="${k}" type="${type}" value="${esc(v)}"></label>`;
+const tips=['Cá chưa cắn thì mình ngắm trời trước đã.','Kiên nhẫn là mồi ngon nhất đó bố!','Nhớ đội mũ và uống nước nghen bố.'];
+function show(h){$('#m').innerHTML=h;scrollTo(0,0)}
+function render(){draft=null;
+$('#nav').innerHTML=[['trip','Chuyến đi'],['album','Album'],['back','Sao lưu']].map(([k,t])=>btn('tab',t,tab==k?'on':'',k)).join('');
+if(tab=='trip'){const a=active();show(btn('walk','🚶 Đi bộ và kalo hôm nay')+(a?`<h2>Đang câu ${esc(a.place?'ở '+a.place:'')}</h2><p>${tips[Math.random()*3|0]}</p>${btn('new','📸 Ghi chiến tích','s')}${catches(a.id).map(card).join('')||'<p>Chưa có chiến tích, cứ từ từ bố nhé.</p>'}${btn('end','Kết thúc chuyến','',a.id)}`
+:`<h2>Chào bố! Hôm nay mình thả câu ở đâu?</h2>${btn('start','🎣 Bắt đầu chuyến câu','p')}${btn('new','Ghi nhanh một kỷ niệm')}${all.filter(x=>x.type=='trip').slice(0,3).map(card).join('')||'<p>Chuyến câu đầu tiên đang chờ mình đó!</p>'}`))}
+else if(tab=='album'){show(`${btn('badges','🏅 Tủ huy hiệu')}<select id="f">${[['all','Tất cả'],['trip','Chuyến đi'],['catch','Chiến tích']].map(([v,t])=>`<option value="${v}" ${filter==v?'selected':''}>${t}</option>`).join('')}</select><input id="q" placeholder="Tìm tên cá, địa điểm, lời kể" value="${esc(q)}"><div id="list"></div>`);list()}
+else show(`<h2>Giữ kỷ niệm cho chắc</h2><p>Dữ liệu chỉ nằm trên máy này. Lâu lâu bố bấm sao lưu nhé.</p>${btn('export','⬇️ Xuất bản sao lưu','p')}<label class="btn">⬆️ Khôi phục từ tệp<input id="file" type="file" accept=".json" hidden></label>`)}
+function list(){const k=q.toLowerCase(),r=all.filter(x=>x.type!='walk'&&(filter=='all'||x.type==filter)&&[x.fish,x.place,x.note].join(' ').toLowerCase().includes(k));$('#list').innerHTML=r.map(card).join('')||'<p>Chưa có kỷ niệm nào ở đây.</p>'}
+function form(x){draft={...x};const c=x.type=='catch';show(`<h2>${c?'Kỷ niệm':'Chuyến câu'}</h2>
+${c?`<select id="kind"><option value="fish">🐟 Câu được cá</option><option value="fun" ${x.kind=='fun'?'selected':''}>😄 Khoảnh khắc vui</option></select>
+<label class="btn">📷 Chụp hoặc chọn ảnh<input id="photo" type="file" accept="image/*" hidden></label><div id="pv"></div>${btn('talk','🎤 Kể bằng giọng nói')}`:''}
+<label>Lời kể / ghi chú<textarea id="note" rows="3">${esc(x.note)}</textarea></label>
+<details ${c?'':'open'}><summary>Thêm chi tiết (không bắt buộc)</summary>${inp('place','Địa điểm',x.place)}${c?inp('fish','Tên cá',x.fish)+inp('weight','Cân nặng',x.weight,'number')+`<select id="unit"><option>kg</option><option ${x.unit=='g'?'selected':''}>g</option></select>`+inp('bait','Mồi',x.bait):''}${inp('time','Ngày giờ',local(x.time),'datetime-local')}</details>
+${btn('save',c?'💾 Lưu kỷ niệm':x.id?'Lưu chuyến':'Bắt đầu thả câu','p')}${btn('cancel','Quay lại')}`);preview()}
+function preview(){const p=$('#pv');if(p)p.innerHTML=draft.photo?`<img src="${esc(draft.photo)}" alt="Ảnh đã chọn">${btn('nophoto','Bỏ ảnh','d')}`:''}
+function detail(x){const t=x.type=='trip',c=t?catches(x.id):[],ph=x.photo||c.find(y=>y.photo)?.photo;
+show(`<div class="card">${ph?`<img src="${esc(ph)}" alt="">`:''}<h2>${t&&x.end?'Một buổi đi câu đáng nhớ':esc(title(x))}</h2><p>${when(x.time)}${x.end?' → '+when(x.end):''}<br>${x.place?'📍 '+esc(x.place):''}</p>${t?`<p>${c.length} kỷ niệm</p>`:`<p>${x.weight?'⚖️ '+esc(x.weight)+' '+esc(x.unit):''} ${x.bait?'· Mồi: '+esc(x.bait):''}</p><i>${esc(joke(x))}</i>`}<p>${esc(x.note)}</p></div>
+<input id="hi" placeholder="Lời nhắn cho cả nhà (nếu muốn)">${btn('share','💌 Khoe với cả nhà','s',x.id)}${t?btn('post','🖼️ Lưu bưu thiếp','',x.id):''}${btn('edit','Sửa','',x.id)}${btn('del','Xóa','d',x.id)}${btn('cancel','Quay lại')}${c.map(card).join('')}`)}
+function badges(){const t=all.filter(x=>x.type=='trip'),c=catches(),w=c.filter(x=>+x.weight>0).map(x=>x.weight/(x.unit=='g'?1000:1));
+show('<h2>Tủ huy hiệu</h2>'+[['🎣','Thả câu lần đầu','Đi chuyến đầu tiên',t.length],['🐟','Chiến tích đầu tiên','Ghi kỷ niệm đầu tiên',c.length],['🌄','Bạn của bình minh','Có chuyến bắt đầu trước 6 giờ',t.some(x=>new Date(x.time).getHours()<6)],['📚','Bộ sưu tập đang lớn',`Đủ 5 chiến tích (${Math.min(c.length,5)}/5)`,c.length>=5],['🏆','Kỷ lục của bố',w.length?Math.max(...w)+' kg':'Ghi cân nặng một lần',w.length]].map(([i,n,d,on])=>`<div class="card ${on?'':'lock'}">${on?i:'🔒'} <b>${n}</b><br>${d}</div>`).join('')+btn('cancel','Quay lại'))}
+const shrink=f=>new Promise((ok,no)=>{const i=new Image,u=URL.createObjectURL(f);i.onload=()=>{const k=Math.min(1,1200/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.8))};i.onerror=no;i.src=u});
+function down(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+async function share(x){const text=[$('#hi').value,title(x),when(x.time),x.place,x.weight&&x.weight+' '+x.unit,x.note].filter(Boolean).join('\n');
+try{if(navigator.share){const d={text};if(x.photo){const f=new File([await(await fetch(x.photo)).blob()],'ky-niem.jpg',{type:'image/jpeg'});if(navigator.canShare?.({files:[f]}))d.files=[f]}await navigator.share(d)}else{await navigator.clipboard.writeText(text);say('Đã sao chép, bố dán vào tin nhắn nhé.')}}catch(e){if(e.name!='AbortError')say('Máy chưa cho chia sẻ. Bố chụp màn hình giúp nhé.')}}
+async function postcard(x){const c=catches(x.id),ph=x.photo||c.find(y=>y.photo)?.photo,v=document.createElement('canvas'),g=v.getContext('2d');v.width=1080;v.height=1350;g.fillStyle='#f6efe0';g.fillRect(0,0,1080,1350);
+if(ph){const i=new Image;i.src=ph;await i.decode();const k=Math.max(1000/i.width,850/i.height),w=1000/k,h=850/k;g.drawImage(i,(i.width-w)/2,(i.height-h)/2,w,h,40,40,1000,850)}
+g.fillStyle='#1f3a34';const line=(t,y,s=44)=>{g.font=s+'px Georgia';g.fillText(t,60,y,960)};line('Bờ Kể Chuyện',ph?980:300,70);line(when(x.time),ph?1060:420);line(x.place||'',ph?1130:500);line(c.length+' chiến tích',ph?1200:580);const n=x.note||c.find(y=>y.note)?.note;if(n)line('“'+n.slice(0,60)+(n.length>60?'…':'')+'”',ph?1280:680,38);
+v.toBlob(b=>{down(b,'buu-thiep.png');say('Đã tạo bưu thiếp, bố xem trong mục Tải về.')})}
+document.onclick=async e=>{const b=e.target.closest('[data-a]');if(!b)return;const{a,id}=b.dataset,x=all.find(y=>y.id==id),now=new Date().toISOString();
+if(a=='tab'){tab=id;render()}else if(a=='cancel')render();else if(a=='open')detail(x);else if(a=='edit')form(x);else if(a=='badges')badges();else if(a=='walk')walkView();else if(a=='gps')toggle();else if(a=='setkg'){const v=+$('#kg').value;if(v>=20&&v<=250){localStorage.setItem('kg',v);say('Đã lưu cân nặng.');walkView()}else say('Bố nhập cân nặng từ 20 đến 250 kg nhé.')}
+else if(a=='start')form({type:'trip',time:now});else if(a=='new'){const t=active();form({type:'catch',kind:'fish',time:now,trip:t?.id,place:t?.place})}
+else if(a=='nophoto'){delete draft.photo;preview()}
+else if(a=='save'){const d=draft;for(const k of['kind','note','place','fish','weight','unit','bait']){const el=$('#'+k);if(el)d[k]=el.value.trim()}const tm=$('#time').value;if(tm&&tm!=local(d.time))d.time=new Date(tm).toISOString();d.id??=crypto.randomUUID?.()||Date.now()+''+Math.random().toString(36).slice(2);
+ const before=all.filter(y=>y.type=='catch').length;b.disabled=true;if(await save(s=>s.put(d),'Đã cất vào album của bố!')){if(!before&&d.type=='catch')say('Đã cất vào album! 🏅 Mở khóa: Chiến tích đầu tiên');render()}else b.disabled=false}
+else if(a=='end'){if(await save(s=>s.put({...x,end:now}),'Đã kết thúc chuyến. Vui quá bố ơi!'))detail(all.find(y=>y.id==id))}
+else if(a=='del'){if(confirm('Xóa hẳn kỷ niệm này? Không lấy lại được.')&&await save(s=>{s.delete(id);if(x.type=='trip')catches(id).forEach(y=>{delete y.trip;s.put(y)})},'Đã xóa.'))render()}
+else if(a=='share')share(x);else if(a=='post')postcard(x).catch(()=>say('Chưa tạo được bưu thiếp.'));
+else if(a=='export')down(new Blob([JSON.stringify({app:'bo-ke-chuyen',items:all})],{type:'application/json'}),'sao-luu-cau-ca.json');
+else if(a=='talk'){const R=window.SpeechRecognition||window.webkitSpeechRecognition,no=()=>{say('Chưa nghe được (cần mạng và quyền micro). Bố gõ giúp nhé.');$('#note')?.focus()};if(!R)return no();const r=new R;r.lang='vi-VN';r.onresult=v=>{const n=$('#note');if(n)n.value=(n.value+' '+v.results[0][0].transcript).trim()};r.onerror=no;try{r.start();say('Đang nghe, bố kể đi…')}catch{no()}}};
+const valid=y=>y&&typeof y.id=='string'&&/^[\w.-]+$/.test(y.id)&&(['trip','catch'].includes(y.type)||y.type=='walk'&&Number.isFinite(y.m))&&typeof y.time=='string'&&!isNaN(Date.parse(y.time))&&(!y.photo||/^data:image\//.test(y.photo));
+document.onchange=async e=>{const t=e.target;if(t.id=='f'){filter=t.value;list()}
+if(t.id=='photo'&&t.files[0])try{draft.photo=await shrink(t.files[0]);preview()}catch{say('Không đọc được ảnh này.')}
+if(t.id=='file'&&t.files[0])try{const d=JSON.parse(await t.files[0].text());if(d.app!='bo-ke-chuyen'||!Array.isArray(d.items)||!d.items.every(valid))throw 0;
+ const rep=confirm('OK = THAY THẾ toàn bộ dữ liệu trên máy.\nHủy = chọn cách gộp.');if(!rep&&!confirm('GỘP dữ liệu trong tệp vào máy? (Mục trùng lấy theo tệp)'))return;
+ if(await save(s=>{if(rep)s.clear();d.items.forEach(y=>s.put(y))},'Đã khôi phục xong.'))render()}catch{say('Tệp không đúng. Dữ liệu cũ vẫn còn nguyên.')}finally{t.value=''}};
+document.oninput=e=>{if(e.target.id=='q'){q=e.target.value;list()}};
+(async()=>{try{const r=indexedDB.open('bokechuyen',1);r.onupgradeneeded=()=>r.result.createObjectStore('i',{keyPath:'id'});db=await req(r);await load();render()}catch{$('#m').textContent='Không mở được bộ nhớ. Bố thử trình duyệt Chrome hoặc Safari, không dùng chế độ ẩn danh.'}})();
+if('serviceWorker' in navigator&&location.protocol!='file:')navigator.serviceWorker.register('sw.js');
+</script>
